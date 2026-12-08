@@ -9,6 +9,7 @@ namespace Lab3_KPI
     public class Variant3Tests
     {
         private IWebDriver driver;
+        private WebDriverWait wait;
         private const string BaseUrl = "https://the-internet.herokuapp.com";
 
         [SetUp]
@@ -16,7 +17,7 @@ namespace Lab3_KPI
         {
             driver = new ChromeDriver();
             driver.Manage().Window.Maximize();
-            driver.Manage().Timeouts().ImplicitWait = TimeSpan.FromSeconds(5);
+            wait = new WebDriverWait(driver, TimeSpan.FromSeconds(10));
         }
 
         [TearDown]
@@ -42,6 +43,7 @@ namespace Lab3_KPI
             checkboxes[1].Click();
 
             // Assert
+            wait.Until(d => checkboxes[0].Selected && !checkboxes[1].Selected);
             Assert.That(checkboxes[0].Selected, Is.True);
             Assert.That(checkboxes[1].Selected, Is.False);
         }
@@ -52,18 +54,21 @@ namespace Lab3_KPI
         {
             // Arrange
             driver.Navigate().GoToUrl($"{BaseUrl}/add_remove_elements/");
-            var addButton = driver.FindElement(By.XPath("//button[text()='Add Element']"));
+            var addButton = wait.Until(d => d.FindElement(By.XPath("//button[text()='Add Element']")));
 
             // Act
             addButton.Click();
             addButton.Click();
             addButton.Click();
+
+            wait.Until(d => d.FindElements(By.ClassName("added-manually")).Count == 3);
             var deleteButtons = driver.FindElements(By.ClassName("added-manually"));
             Assert.That(deleteButtons.Count, Is.EqualTo(3), "Має з'явитися 3 кнопки Delete");
 
             deleteButtons[0].Click();
 
             // Assert
+            wait.Until(d => d.FindElements(By.ClassName("added-manually")).Count == 2);
             deleteButtons = driver.FindElements(By.ClassName("added-manually"));
             Assert.That(deleteButtons.Count, Is.EqualTo(2), "Має залишитися 2 кнопки Delete");
         }
@@ -83,6 +88,7 @@ namespace Lab3_KPI
 
             // Act & Assert (Option 2)
             select.SelectByValue("2");
+            wait.Until(d => select.SelectedOption.Text == "Option 2");
             Assert.That(select.SelectedOption.Text, Is.EqualTo("Option 2"));
         }
 
@@ -106,15 +112,18 @@ namespace Lab3_KPI
         [Test]
         public void Test5_StatusCodes()
         {
-            // Arrange
-            driver.Navigate().GoToUrl($"{BaseUrl}/status_codes");
+            foreach (var code in new[] { "200", "301", "404", "500" })
+            {
+                // Arrange
+                driver.Navigate().GoToUrl($"{BaseUrl}/status_codes");
 
-            // Act
-            driver.FindElement(By.LinkText("404")).Click();
+                // Act
+                wait.Until(d => d.FindElement(By.LinkText(code))).Click();
 
-            // Assert
-            var contentText = driver.FindElement(By.CssSelector(".example p")).Text;
-            Assert.That(contentText, Does.Contain("This page returned a 404 status code."));
+                // Assert
+                string message = wait.Until(d => d.FindElement(By.CssSelector("div.example p"))).Text;
+                Assert.That(message, Does.Contain($"This page returned a {code} status code."));
+            }
         }
 
         // 6. Nested Frames
@@ -124,12 +133,12 @@ namespace Lab3_KPI
             // Arrange
             driver.Navigate().GoToUrl($"{BaseUrl}/nested_frames");
 
-            // Act (перехід у середній фрейм)
+            // Act
             driver.SwitchTo().Frame("frame-top");
             driver.SwitchTo().Frame("frame-middle");
             var middleText = driver.FindElement(By.Id("content")).Text;
 
-            // Act (повернення і перехід у нижній фрейм)
+            // Act
             driver.SwitchTo().DefaultContent();
             driver.SwitchTo().Frame("frame-bottom");
             var bottomText = driver.FindElement(By.TagName("body")).Text;
@@ -146,19 +155,20 @@ namespace Lab3_KPI
             // Arrange
             driver.Navigate().GoToUrl($"{BaseUrl}/login");
 
-            // Act (вхід)
-            driver.FindElement(By.Id("username")).SendKeys("tomsmith");
+            // Act 
+            wait.Until(d => d.FindElement(By.Id("username"))).SendKeys("tomsmith");
             driver.FindElement(By.Id("password")).SendKeys("SuperSecretPassword!");
             driver.FindElement(By.CssSelector("button[type='submit']")).Click();
 
-            // Assert (перевірка входу)
-            var flashMessage = driver.FindElement(By.Id("flash")).Text;
+            // Assert
+            var flashMessage = wait.Until(d => d.FindElement(By.Id("flash"))).Text;
             Assert.That(flashMessage, Does.Contain("You logged into a secure area!"));
 
-            // Act (вихід)
-            driver.FindElement(By.CssSelector("a.button.secondary.radius")).Click();
+            // Act
+            wait.Until(d => d.FindElement(By.CssSelector("a.button.secondary.radius"))).Click();
 
-            // Assert (перевірка виходу)
+            // Assert
+            wait.Until(d => d.Url.Contains("/login"));
             Assert.That(driver.Url, Does.Contain("/login"));
         }
 
@@ -189,13 +199,34 @@ namespace Lab3_KPI
         {
             // Arrange
             driver.Navigate().GoToUrl($"{BaseUrl}/disappearing_elements");
+            var galleryStates = new List<bool>();
 
             // Act
-            var menuItems = driver.FindElements(By.CssSelector("ul li a"));
+            for (int i = 0; i < 10; i++)
+            {
+                var menuTexts = wait.Until(d =>
+                {
+                    var items = d.FindElements(By.CssSelector("ul li a"));
+                    return items.Count >= 4 ? items : null;
+                })
+                    .Select(el => el.Text)
+                    .ToList();
+
+                Assert.That(menuTexts, Does.Contain("Home"));
+                Assert.That(menuTexts, Does.Contain("About"));
+                Assert.That(menuTexts, Does.Contain("Contact Us"));
+                Assert.That(menuTexts, Does.Contain("Portfolio"));
+
+                galleryStates.Add(menuTexts.Contains("Gallery"));
+
+                driver.Navigate().Refresh();
+            }
 
             // Assert
-            Assert.That(menuItems.Count, Is.InRange(4, 5), "Кількість елементів меню має бути 4 або 5");
-            Assert.That(menuItems[0].Text, Is.EqualTo("Home"));
+            var header = wait.Until(d => d.FindElement(By.TagName("h3"))).Text;
+            Assert.That(header, Is.EqualTo("Disappearing Elements"));
+            Assert.That(galleryStates, Does.Contain(true), "Елемент 'Gallery' має з'являтися в меню");
+            Assert.That(galleryStates, Does.Contain(false), "Елемент 'Gallery' має зникати після оновлення");
         }
 
         // 10. Hover
@@ -213,6 +244,7 @@ namespace Lab3_KPI
             actions.MoveToElement(avatars[0]).Perform();
 
             // Assert
+            wait.Until(d => captions[0].Displayed);
             Assert.That(captions[0].Displayed, Is.True);
             Assert.That(captions[0].Text, Does.Contain("name: user1"));
         }
